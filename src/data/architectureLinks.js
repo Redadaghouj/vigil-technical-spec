@@ -1,5 +1,5 @@
 import { ENDPOINTS, PAGES } from './index.js';
-import { contractGroups, connectedPages, TOPICS } from './architectureStory.js';
+import { contractGroups, connectedPages, TOPICS } from './architectureTopics.js';
 
 export const SECTION_LINKS = new Map();
 export const ITEM_TOPICS = new Map();

@@ -1,5 +1,5 @@
 import { ITEM_TOPICS } from "../data/architectureLinks";
-import { TOPICS } from "../data/architectureStory";
+import { TOPICS } from "../data/architectureTopics";
 import { navigateToRef } from "../utils/refNav";
 import Disclosure from "./ui/Disclosure";
 import { useMemo, useCallback } from "react";

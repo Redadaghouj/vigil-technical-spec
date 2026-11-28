@@ -20,12 +20,14 @@ export default function App({ initialTab = "endpoints" } = {})
 	const [paletteOpen, setPaletteOpen] = useState(false);
 	const [activeEpId, setActiveEpId] = useState(null);
 	const [activePageId, setActivePageId] = useState(null);
-	const [activeSectionId, setActiveSectionId] = useState(null);
-	const [chapter, setChapter] = useState(0);
+	const [atlasTarget, setAtlasTarget] = useState(null);
 	const [secOpen, setSecOpen] = useState(false);
 	const [activeStratId, setActiveStratId] = useState(null);
 
+	const layoutRef = useRef(null);
 	const topbarRef = useRef(null);
+	const atlasFullscreenRequested = useRef(false);
+	const [atlasFullscreen, setAtlasFullscreen] = useState(false);
 	const mainRef = useRef(null);
 	const [topbarHidden, setTopbarHidden] = useState(false);
 
@@ -35,6 +37,50 @@ export default function App({ initialTab = "endpoints" } = {})
 	{});
 
 	const IDLE_HIDE_MS = 2500;
+
+	// The layout is also the fallback when a browser denies native fullscreen.
+	function enterAtlasFullscreen()
+	{
+		const layout = layoutRef.current;
+		atlasFullscreenRequested.current = true;
+		setAtlasFullscreen(true);
+		setTopbarHidden(true);
+		if (document.fullscreenEnabled && document.fullscreenElement !== layout)
+			layout.requestFullscreen?.().catch(() =>
+			{});
+	}
+
+	function leaveAtlasFullscreen()
+	{
+		atlasFullscreenRequested.current = false;
+		setAtlasFullscreen(false);
+		setTopbarHidden(false);
+		if (document.fullscreenElement === layoutRef.current)
+			document.exitFullscreen().catch(() =>
+			{});
+	}
+
+	useEffect(() =>
+	{
+		const layout = layoutRef.current;
+		let wasFullscreen = false;
+		const syncFullscreen = () =>
+		{
+			const isFullscreen = document.fullscreenElement === layout;
+			if (isFullscreen && !atlasFullscreenRequested.current)
+				document.exitFullscreen().catch(() =>
+				{});
+			if (!isFullscreen && wasFullscreen)
+			{
+				atlasFullscreenRequested.current = false;
+				setAtlasFullscreen(false);
+				setTopbarHidden(false);
+			}
+			wasFullscreen = isFullscreen;
+		};
+		document.addEventListener("fullscreenchange", syncFullscreen);
+		return () => document.removeEventListener("fullscreenchange", syncFullscreen);
+	}, []);
 
 	// Keep --topbar-h in sync with the header's real height (it grows when
 	// the shortcuts hint wraps to a second line), so .main's padding-top
@@ -63,9 +109,10 @@ export default function App({ initialTab = "endpoints" } = {})
 		if (!el) return;
 
 		let lastY = el.scrollTop;
-		let ticking = false;
+		let scrollFrame = 0;
 
 		const IGNORE_DELTA = 6; // swallow tiny/trackpad jitter
+		const touchOnly = window.matchMedia("(any-pointer: coarse) and (any-hover: none)");
 		const TOP_ZONE = 48; // always show once scrolled back this close to the top
 
 		const clearHideTimer = () =>
@@ -78,14 +125,15 @@ export default function App({ initialTab = "endpoints" } = {})
 		};
 
 		// Restart the idle countdown; while hovering, keep it visible and
-		// don't schedule anything (onLeave will re-schedule when hover ends).
+		// don't schedule anything until hover or keyboard focus moves away.
+		const keepVisible = () => hoveringRef.current || Boolean(topbarRef.current?.querySelector(":focus-visible"));
 		const scheduleHide = () =>
 		{
 			clearHideTimer();
-			if (hoveringRef.current) return;
+			if (atlasFullscreenRequested.current || keepVisible() || touchOnly.matches) return;
 			hideTimerRef.current = setTimeout(() =>
 			{
-				if (!hoveringRef.current) setTopbarHidden(true);
+				if (!keepVisible()) setTopbarHidden(true);
 			}, IDLE_HIDE_MS);
 		};
 		scheduleHideRef.current = scheduleHide;
@@ -94,8 +142,11 @@ export default function App({ initialTab = "endpoints" } = {})
 		{
 			const y = el.scrollTop;
 			const dy = y - lastY;
+			lastY = y;
+			scrollFrame = 0;
+			if (atlasFullscreenRequested.current) return;
 
-			if (y <= TOP_ZONE)
+			if (y <= TOP_ZONE || touchOnly.matches || keepVisible())
 			{
 				setTopbarHidden(false);
 				clearHideTimer();
@@ -113,24 +164,46 @@ export default function App({ initialTab = "endpoints" } = {})
 					scheduleHide();
 				}
 			}
-
-			lastY = y;
-			ticking = false;
 		};
 
 		const onScroll = () =>
 		{
-			if (!ticking)
-			{
-				ticking = true;
-				requestAnimationFrame(update);
-			}
+			if (!scrollFrame) scrollFrame = requestAnimationFrame(update);
 		};
 
+		// The translated header has no hit target while hidden. Track its measured
+		// footprint without putting a transparent layer over the content below it.
+		const trackHover = event =>
+		{
+			if (event.pointerType === "touch") return;
+			const bar = topbarRef.current;
+			const inside = event.clientY >= 0 && (event.clientY < bar.offsetHeight || bar.contains(event.target));
+			if (inside === hoveringRef.current) return;
+			hoveringRef.current = inside;
+			if (inside)
+			{
+				clearHideTimer();
+				setTopbarHidden(false);
+			}
+			else if (atlasFullscreenRequested.current) setTopbarHidden(true);
+			else scheduleHide();
+		};
+		const leaveWindow = event =>
+		{
+			if (event.relatedTarget || !hoveringRef.current) return;
+			hoveringRef.current = false;
+			if (atlasFullscreenRequested.current) setTopbarHidden(true);
+			else scheduleHide();
+		};
+		document.addEventListener("pointermove", trackHover, { passive: true });
+		document.addEventListener("pointerout", leaveWindow);
 		el.addEventListener("scroll", onScroll, { passive: true });
 		return () =>
 		{
 			el.removeEventListener("scroll", onScroll);
+			document.removeEventListener("pointermove", trackHover);
+			document.removeEventListener("pointerout", leaveWindow);
+			cancelAnimationFrame(scrollFrame);
 			clearHideTimer();
 		};
 	}, []);
@@ -138,8 +211,9 @@ export default function App({ initialTab = "endpoints" } = {})
 	const switchTab = (t) =>
 	{
 		if (t === tab) return;
+		if (atlasFullscreenRequested.current) leaveAtlasFullscreen();
 		setPrevTab(tab);
-		setActiveSectionId(null);
+		setAtlasTarget(null);
 		if (t === "architecture") mainRef.current?.scrollTo({ top: 0 });
 		setTab(t);
 		setAnimKey((k) => k + 1);
@@ -147,12 +221,18 @@ export default function App({ initialTab = "endpoints" } = {})
 		scheduleHideRef.current();
 	};
 
+	const selectTab = (nextTab) =>
+	{
+		switchTab(nextTab);
+		if (nextTab === "architecture") enterAtlasFullscreen();
+	};
+
 	const navigateTo = (nextTab, epId = null, pageId = null, sectionId = null) =>
 	{
 		if (nextTab !== tab) switchTab(nextTab);
 		setActiveEpId(epId);
 		setActivePageId(pageId);
-		setActiveSectionId(sectionId);
+		setAtlasTarget(sectionId ? { id: sectionId } : null);
 		setTopbarHidden(false);
 		scheduleHideRef.current();
 		if (epId) setTimeout(() => setActiveEpId(null), 1200);
@@ -207,7 +287,7 @@ export default function App({ initialTab = "endpoints" } = {})
 				}
 				if (e.code === "Digit3")
 				{
-					e.preventDefault(); switchTab("architecture");
+					e.preventDefault(); selectTab("architecture");
 				}
 			}
 		};
@@ -232,26 +312,22 @@ export default function App({ initialTab = "endpoints" } = {})
 				? <EndpointsView highlightId={activeEpId} />
 				: tab === "pages"
 					? <PagesView highlightPageId={activePageId} highlightEndpointId={activeEpId} />
-					: <ArchitectureView referenceId={activeSectionId} onReferenceChange={setActiveSectionId}
-						onNavigate={navigateTo} chapter={chapter} onChapterChange={setChapter} />
+					: <ArchitectureView target={atlasTarget} onNavigate={navigateTo} onExitFullscreen={atlasFullscreen ? () =>
+					{
+						leaveAtlasFullscreen();
+						topbarRef.current?.querySelector('[aria-current="page"]')?.focus();
+					} : undefined} />
 			}
 		</div>
 	);
 
 	return (
-		<div className="layout">
+		<div ref={layoutRef} className={"layout" + (atlasFullscreen ? " layout--atlas-fullscreen" : "")}>
 			<header
 				ref={topbarRef}
 				className={"topbar" + (topbarHidden ? " topbar--hidden" : "")}
-				onMouseEnter={() =>
-				{
-					hoveringRef.current = true;
-				}}
-				onMouseLeave={() =>
-				{
-					hoveringRef.current = false;
-					scheduleHideRef.current();
-				}}
+				onFocus={() => setTopbarHidden(false)}
+				onBlur={() => scheduleHideRef.current()}
 			>
 				<div className="topbar-brand">
 					<span className="wordmark">
@@ -269,7 +345,7 @@ export default function App({ initialTab = "endpoints" } = {})
 							key={t}
 							aria-current={tab === t ? "page" : undefined}
 							className={"tab-btn" + (tab === t ? " active" : "")}
-							onClick={() => switchTab(t)}
+							onClick={() => selectTab(t)}
 						>
 							{t.charAt(0).toUpperCase() + t.slice(1)}
 							{t !== "architecture" && <span className="tab-btn-count">
@@ -298,13 +374,8 @@ export default function App({ initialTab = "endpoints" } = {})
 			</header>
 
 			<div ref={mainRef} className="main">
-				{tab === "architecture" ? [
-				   activeView,
-				   securityReference
-				] : [
-				   securityReference,
-				   activeView
-				]}
+				<div hidden={tab === "architecture"}>{securityReference}</div>
+				{activeView}
 			</div>
 
 			<CommandPalette

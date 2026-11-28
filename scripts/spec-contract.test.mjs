@@ -902,7 +902,7 @@ test("callback retry and visibility recovery are bounded and volatile rather tha
 	assert.match(architecture, /does not guarantee|do not guarantee/);
 });
 
-test("public alert ask accepts only a bounded question and uses trusted telemetry context", () =>
+test("public alert ask bounds question and history and uses trusted telemetry context", () =>
 {
 	const ask = endpoint("ep-alert-ask");
 	assert.equal(ask.route, "/api/alerts/{id}/ask");
@@ -910,7 +910,8 @@ test("public alert ask accepts only a bounded question and uses trusted telemetr
 	assert.equal(ask.requiredRole, "ADMIN_/_VIEWER");
 	assert.deepEqual(ask.authStrategy, ["JWT", "API_KEY"]);
 	assert.deepEqual(ask.request.query, []);
-	assert.deepEqual(ask.request.body.map(({ name }) => name), ["question"]);
+	assert.deepEqual(ask.request.body.map(({ name }) => name), ["question", "history"]);
+	assert.equal(parameter(ask.id, "body", "history").required, false);
 	assert.equal(parameter(ask.id, "body", "question").required, true);
 	assert.match(parameter(ask.id, "body", "question").type, /nonblank.*500/);
 	for (const table of ["alert_history", "logs", "metrics", "traces"])
@@ -923,7 +924,7 @@ test("public alert ask accepts only a bounded question and uses trusted telemetr
 	assert.match(criteria, /X-Vigil-User-Id from authentication/);
 	assert.match(criteria, /previous_analysis \(up to 5000 characters\)/);
 	assert.match(criteria, /silence timeout when the rule window is null/);
-	assert.match(criteria, /sends \{ question, history \}.*Jackson rejects unknown properties/);
+	assert.match(criteria, /validates up to 20 turns and forwards the last two turns/);
 	assert.match(criteria, /Follow-up answers are not saved/);
 });
 
@@ -960,7 +961,7 @@ test("FastAPI forward and ask are separate private inference contracts with inde
 		assert.match(entry.constraints.fallback, /25s/);
 		assert.match(entry.constraints.fallback, /30s/);
 	}
-	assertFields(ask.request.body, ["question", "previous_analysis"]);
+	assertFields(ask.request.body, ["question", "previous_analysis", "history"]);
 	assert.match(ask.request.body, /X-Vigil-User-Id/);
 	assert.match(text(ask.constraints.criteria), /forbids unknown top-level fields/);
 	assert.match(text(forward.constraints.criteria), /unknown fields are ignored/);
@@ -1140,7 +1141,7 @@ test("JSON export preserves audited endpoints, pages, schema and architecture wi
 		assert.equal(exported.length, spec.ENDPOINTS.length);
 		for (const entry of exported) assert.deepEqual(entry, endpoint(entry.id), entry.id);
 		const delivery = architecture.find(({ id }) => id === "delivery");
-		assert.match(delivery.diagram, /^flowchart TD/);
+		assert.match(delivery.diagram, /^flowchart LR/);
 		assert.match(delivery.diagram, /Custom Collector exporter/);
 		assert.match(delivery.diagram, /Return 204 No Content/);
 		assert.strictEqual(spec.ARCHITECTURE_SECTIONS, ARCHITECTURE_SECTIONS);

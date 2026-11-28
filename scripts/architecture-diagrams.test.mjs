@@ -8,7 +8,7 @@ import { ARCHITECTURE_DELIVERY_DIAGRAM, ARCHITECTURE_SECTIONS } from "../src/dat
 function readGraph(source)
 {
 	const [header, ...lines] = source.trim().split("\n").map((line) => line.trim());
-	assert.match(header, /^flowchart (TD|LR)$/);
+	assert.equal(header, "flowchart LR");
 	const nodes = new Map();
 	const groups = new Map();
 	const edges = [];
@@ -24,6 +24,12 @@ function readGraph(source)
 			assert.ok(!groups.has(group[1]), "Duplicate subgraph: " + group[1]);
 			groups.set(group[1], { label: group[2], owners: [...owners] });
 			owners.push(group[1]);
+		}
+		else if (line === "direction LR")
+		{
+			const owner = groups.get(owners.at(-1));
+			assert.ok(owner && !owner.leftToRight, "Declare a direction once per subgraph");
+			owner.leftToRight = true;
 		}
 		else if (line === "end")
 		{
@@ -50,8 +56,12 @@ function readGraph(source)
 		assert.ok(nodes.has(edge.from), "Undeclared source node: " + edge.from);
 		assert.ok(nodes.has(edge.to), "Undeclared target node: " + edge.to);
 	}
-	for (const id of groups.keys()) assert.ok(!nodes.has(id), "Node / subgraph ID collision: " + id);
-	return { header, nodes, groups, edges };
+	for (const [id, group] of groups)
+	{
+		assert.ok(!nodes.has(id), "Node / subgraph ID collision: " + id);
+		assert.ok(group.leftToRight, "Declare left-to-right layout for " + id);
+	}
+	return { nodes, groups, edges };
 }
 
 function graph(id)
@@ -111,7 +121,7 @@ for (const section of ARCHITECTURE_SECTIONS)
 		assert.ok(diagram.edges.length <= 20, "Move fine-grained detail to the audited prose");
 		assert.ok(diagram.groups.size >= 2, "Show responsibility or persistence boundaries");
 		const depth = Math.max(...[...diagram.nodes.keys()].map((id) => longestPath(diagram, id)));
-		assert.ok(depth <= (diagram.header === "flowchart LR" ? 9 : 6), "Avoid giant linear towers");
+		assert.ok(depth <= 9, "Keep horizontal routes compact");
 		for (const [id, node] of diagram.nodes)
 		{
 			const lines = node.label.split("<br/>");
@@ -179,7 +189,7 @@ test("protected route restores the user only after refresh and profile success",
 	edge(auth, "Setup", "Error", /failed/);
 });
 
-test("disconnect requires a user retry and offline navigation falls back only on rejection", () =>
+test("disconnect triggers automatic backoff and offline navigation falls back only on rejection", () =>
 {
 	const socket = graph("alert-connection");
 	edge(socket, "Connect", "Refresh", /Opened/);
@@ -187,7 +197,7 @@ test("disconnect requires a user retry and offline navigation falls back only on
 	edge(socket, "Refresh", "Event", /Listen/);
 	edge(socket, "Event", "Update", /Message/);
 	edge(socket, "Event", "Retry", /Close/);
-	edge(socket, "Retry", "Connect", /User selects Retry/);
+	edge(socket, "Retry", "Connect", /Backoff from 1 s up to 30 s/);
 	const offline = graph("offline-navigation");
 	edge(offline, "Read", "Page", /any HTTP status/);
 	edge(offline, "Read", "Cache", /rejection/);
@@ -198,9 +208,10 @@ test("public ingress, database writes and internal callbacks have distinct sende
 {
 	const g = graph("overview");
 	for (const id of ["Producer", "Browser"]) owned(g, id, "Clients");
-	for (const id of ["Ingest", "Collector", "CH", "Confirmed", "Callback", "API", "PG", "WAF", "LLM", "Ollama"]) owned(g, id, "Host");
+	for (const id of ["Caddy", "Collector", "CH", "Confirmed", "Callback", "API", "PG", "WAF", "LLM", "Ollama"]) owned(g, id, "Host");
 	assert.ok(reaches(g, "Producer", "CH"));
-	assert.ok(!reaches(g, "WAF", "Collector"));
+	edge(g, "Caddy", "WAF");
+	edge(g, "WAF", "Collector", /Strip \/otlp/);
 	edge(g, "CH", "Confirmed", /count/);
 	edge(g, "Confirmed", "Callback", /POST metadata/);
 	assert.ok(reaches(g, "Browser", "PG"));
@@ -251,10 +262,11 @@ test("Caddy matches blocked paths before forwarding or serving the SPA", () =>
 {
 	const g = graph("deployment");
 	assert.deepEqual(g.edges.filter(e => e.from === "Route").map(e => e.to),
-		["Forbidden", "Hidden", "WAF", "Collector", "Static"]);
+		["Forbidden", "Hidden", "WAF", "Static"]);
 	assert.match(g.nodes.get("Forbidden").label, /403/);
 	assert.match(g.nodes.get("Hidden").label, /404/);
-	edge(g, "Route", "Collector", /strip prefix/);
+	edge(g, "WAF", "Collector", /strip prefix/);
+	edge(g, "WAF", "CA", /config/);
 	edge(g, "WAF", "API");
 });
 

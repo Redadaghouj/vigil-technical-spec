@@ -152,7 +152,7 @@ export const INTERNAL_ENDPOINTS =
 		method: "POST",
 		request: {
 			query: [],
-			body: "{ alert_id, service, triggered_at, rule?, context: { logs[], metrics[], traces[] }, question: '<1-500 characters, stripped>', previous_analysis?: '<max 5000 characters, stripped; null allowed>' }; required header X-Vigil-User-Id: '<1-64 characters>'",
+			body: "{ alert_id, service, triggered_at, rule?, context: { logs[], metrics[], traces[] }, question: '<1-500 characters, stripped>', previous_analysis?: '<max 5000 characters, stripped; null allowed>', history?: [{ question, answer? }] }; required header X-Vigil-User-Id: '<1-64 characters>'",
 		},
 		response: {
 			token: "event: token; data: { token: '<text>' }",
@@ -167,7 +167,7 @@ export const INTERNAL_ENDPOINTS =
 		tables: [], tables_actions: {},
 		constraints: {
 			criteria: [
-				"Implemented in FastAPI app/routes/llm.py. Spring's public alert ask endpoint loads trusted alert/context and forwards the authenticated user ID in the header. AskRequest forbids unknown top-level fields and strips strings; it accepts question and optional previous_analysis, not conversation history.",
+				"Implemented in FastAPI app/routes/llm.py. Spring's public alert ask endpoint loads trusted alert/context and forwards the authenticated user ID in the header. AskRequest forbids unknown top-level fields and strips strings; it accepts question, optional previous_analysis and an optional history array.",
 				"FastAPI has no database access and does not persist follow-up answers. Spring streams this result to the requesting client without changing saved analysis or scheduling webhooks. X-Vigil-User-Id is required and length-checked only, not UUID-validated; invalid/missing header/body returns 400 via app/main.py (not FastAPI's default 422). Rate-limit acquisition happens after validation and before concurrency admission, so a busy/unavailable inference still consumes the user's ask allowance.",
 			],
 			security: ["Private LLM network only; header is a rate-limit identity, not a service authentication credential. Do not expose this route to untrusted callers."],

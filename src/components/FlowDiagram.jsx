@@ -5,6 +5,7 @@ export default function FlowDiagram({
 	source,
 	title = "Architecture diagram",
 	compact = false,
+	embedded = false,
 	visible = true,
 	description
 })
@@ -51,7 +52,7 @@ export default function FlowDiagram({
 				setError("");
 				if (typeof source !== "string" || !source.trim()) throw new Error("No Mermaid flowchart source provided.");
 				const graph = source.match(/```mermaid\s*\n([\s\S]*?)```/)?.[1] || source;
-				const responsiveSource = mobileLayout ? graph.replace(/\b(flowchart|graph)\s+LR\b/, "$1 TB") : graph;
+				const responsiveSource = mobileLayout ? graph.replace(/^([\t ]*(?:flowchart|graph|direction)[\t ]+)LR\b/gm, "$1TB") : graph;
 				const {
 				   markup,
 				   renderId,
@@ -111,7 +112,7 @@ export default function FlowDiagram({
 			<div className="auth-flow-toolbar">
 				{!compact && <div className="auth-flow-kicker">{title}</div>}
 				<div className="flow-controls">
-					<div className="flow-scale-controls" role="group" aria-label={scaleLabel}>
+					{!embedded && <div className="flow-scale-controls" role="group" aria-label={scaleLabel}>
 						{[
 						   ["fit", "Fit width"],
 						   ["readable", "Readable"],
@@ -122,8 +123,8 @@ export default function FlowDiagram({
 						]) => (
 							<button type="button" key={value} aria-pressed={view === value} aria-controls={viewportId} onClick={() => setView(value)}>{label}</button>
 						))}
-					</div>
-					<button type="button" aria-pressed={animate} aria-controls={viewportId} onClick={() => setAnimate(!animate)}>Animate routes</button>
+					</div>}
+					<button type="button" className="flow-animation" aria-label="Animate routes" aria-pressed={animate} aria-controls={viewportId} onClick={() => setAnimate(current => !current)} />
 				</div>
 			</div>
 			<div className="auth-flow-viewport" data-view={view} id={viewportId} ref={viewportRef} tabIndex={view === "fit" ? undefined : 0} role="region" aria-label={title} aria-describedby={instructionsId} aria-busy={status === "loading"}>
@@ -133,7 +134,7 @@ export default function FlowDiagram({
 			</div>
 			<figcaption className="auth-flow-caption">
 				{description && <p>{description}</p>}
-				<p className="screen-reader-only" id={instructionsId}>Fit width shows the whole diagram. Select Readable or 100% for a closer view.</p>
+				<p className="screen-reader-only" id={instructionsId}>{embedded ? 'Use the atlas zoom controls for a closer view.' : 'Fit width shows the whole diagram. Select Readable or 100% for a closer view.'}</p>
 				<details open={status === "error"}>
 					<summary>Diagram source</summary>
 					<pre><code>{source}</code></pre>

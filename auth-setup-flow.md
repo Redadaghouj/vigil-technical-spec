@@ -10,8 +10,9 @@ Source: Spring `AuthController`, `SetupController`, `AuthService`, `SetupService
 - JWT signature/expiry is validated and the current user/role is loaded from the database on every authenticated HTTP request. The JWT subject is **email**, not immutable user ID. Email changes invalidate the old subject until refresh; deletion rejects it while that email is absent. Recreating the same email and established stream lifetime need separate security review.
 
 ```mermaid
-flowchart TD
+flowchart LR
     subgraph Bootstrap["Browser · protected route on initial load"]
+        direction LR
         Load["Open protected route"]
         Hint{"Session hint present?"}
         Refresh{"POST /api/auth/refresh<br/>Result?"}
@@ -21,6 +22,7 @@ flowchart TD
         Error["Show error and retry screen"]
     end
     subgraph Entry["Public auth entry"]
+        direction LR
         Guard["Open /auth/login"]
         Setup{"GET /api/setup<br/>Setup required?"}
         First["Open /auth/setup"]

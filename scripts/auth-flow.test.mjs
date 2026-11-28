@@ -42,7 +42,7 @@ test("auth delegates the unchanged markdown graph to the shared diagram", () =>
 	const diagram = renderAuthFlow();
 	assert.strictEqual(diagram.type, FlowDiagram);
 	assert.equal(diagram.props.source, markdown.match(/```mermaid\s*\n([\s\S]*?)```/)[1]);
-	assert.match(diagram.props.source, /^flowchart TD\b/);
+	assert.match(diagram.props.source, /^flowchart LR\b/);
 	assert.match(diagram.props.title, /Authentication bootstrap and setup/);
 });
 

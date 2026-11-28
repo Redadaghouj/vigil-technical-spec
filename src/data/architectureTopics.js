@@ -1,50 +1,68 @@
-// The incident is illustrative. checkout-api and /work are the Compose mock sender.
-export const INCIDENT =
-[
-	{
-		section: 'telemetry',
-	   place: 'Checkout',
-	   title: 'The fifth error.',
-		text: 'Four checkout requests have failed in the last minute. Now a fifth returns 500. The Collector writes the logs to ClickHouse and checks that every retained row is visible before it tells the API.',
-		next: 'Count the errors'
-	},
-	{
-		section: 'delivery',
-	   place: 'Rule evaluation',
-	   title: 'Five errors. One alert.',
-		text: 'You set a rule for five checkout errors in sixty seconds. The API counts by event time. This rule has no open alert, so Vigil saves one alert and its recipients’ notifications together in PostgreSQL.',
-		next: 'Follow the alert'
-	},
-	{
-		section: 'alert-connection',
-	   place: 'Dashboard',
-	   title: 'Your teammate missed it.',
-		text: 'The alert went out over WebSocket while their dashboard was disconnected. They select Retry. When the socket opens, the dashboard fetches history and notifications again. The checkout alert is waiting.',
-		next: 'Read the follow-up'
-	},
-	{
-		section: 'ai',
-	   place: 'On call',
-	   title: 'Enough to act.',
-		text: 'Your teammate can acknowledge the alert while the local model works. Tonight the model is offline. The worker records the failed analysis on the same alert. The five errors are still there to investigate.',
-		next: 'Explore the system atlas'
-	}
-];
-
+// The first value labels the diagram. The remaining IDs locate its source evidence in SYSTEM_ATLAS.
 export const TOPICS =
 {
-	overview: ['System overview', 'vigil'],
-	deployment: ['Ingress', 'operations'],
+	overview: ['System overview', 'vigil', 'experience'],
+	deployment: ['Ingress', 'operations', 'ingestion-pipeline'],
 	vault: ['Secrets', 'operations-volumes'],
 	startup: ['Startup', 'operations-startup'],
-	telemetry: ['Telemetry', 'ingestion'],
-	delivery: ['Alert evaluation', 'alerting-thresholds'],
-	databases: ['Storage', 'ingestion-clickhouse'],
-	'alert-connection': ['Live dashboard', 'experience-live'],
+	telemetry: [
+	   'Telemetry',
+	   'ingestion',
+	   'ingestion-pipeline',
+	   'ingestion-delivery',
+	   'alerting-silence',
+	   'experience-queries'
+	],
+	delivery: [
+	   'Alert evaluation',
+	   'alerting-thresholds',
+	   'alerting',
+	   'alerting-recipients',
+	   'ingestion-delivery'
+	],
+	databases: [
+	   'Storage',
+	   'ingestion-clickhouse',
+	   'alerting-schema',
+	   'operations-volumes'
+	],
+	'alert-connection': [
+	   'Live dashboard',
+	   'experience-live',
+	   'alerting-recipients'
+	],
 	'offline-navigation': ['Offline navigation', 'experience-spa'],
-	ai: ['Local analysis', 'analysis'],
-	decisions: ['Operations', 'operations']
+	ai: [
+	   'Local analysis',
+	   'analysis',
+	   'analysis-context',
+	   'analysis-automatic',
+	   'analysis-questions',
+	   'analysis-webhooks'
+	],
+	decisions: [
+	   'Operations',
+	   'operations',
+	   'ingestion-retry',
+	   'ingestion-recovery',
+	   'operations-monitoring-planned',
+	   'operations-recovery-planned'
+	]
 };
+
+// Show the main walkthrough and its nearest dependencies in the overview.
+export const OVERVIEW_CONNECTIONS = new Set([
+	'overview/deployment',
+	'overview/startup',
+	'vault/startup',
+	'deployment/telemetry',
+	'databases/telemetry',
+	'databases/delivery',
+	'databases/decisions',
+	'delivery/alert-connection',
+	'delivery/ai',
+	'offline-navigation/alert-connection'
+]);
 
 // Each pair is a documented relationship. The same constraint is shown from
 // either endpoint, so a reader following it can always find the way back.
@@ -54,7 +72,7 @@ export const CONNECTIONS =
 	   'deployment',
 	   'telemetry',
 	   'Ingress',
-	   'Caddy strips /otlp. The Collector receives OTLP over HTTP on port 4318.'
+	   'Caddy forwards /otlp through the WAF, which strips the prefix before forwarding OTLP/HTTP to the Collector.'
 	],
 	[
 	   'vault',
@@ -144,7 +162,7 @@ export const CONNECTIONS =
 	   'databases',
 	   'alert-connection',
 	   'Catch-up',
-	   'Opening the socket refreshes saved history and personal notifications. Missed frames have no replay buffer.'
+	   'Reconnecting refreshes saved history and personal notifications. Missed frames have no replay buffer.'
 	],
 	[
 	   'deployment',
@@ -246,7 +264,7 @@ export const CONNECTIONS =
 	   'deployment',
 	   'offline-navigation',
 	   'Cache installation',
-	   'The browser must first fetch the offline page and its assets from the web service to populate the fallback cache.'
+	   'The browser fetches the offline page and assets from Caddy to populate the fallback cache.'
 	],
 	[
 	   'alert-connection',
@@ -309,7 +327,7 @@ export function contractGroups(sectionId, endpoints)
 	];
 	case 'ai': return [
 		ids('Automatic analysis', 'ep-fastapi-analyze', 'ep-alerts-ws'),
-		ids('Alert-scoped question · drawer request rejected', 'ep-alert-ask', 'ep-fastapi-ask'),
+		ids('Alert-scoped question', 'ep-alert-ask', 'ep-fastapi-ask'),
 		group('Webhook destinations', endpoint => endpoint.group === 'Webhooks')
 	];
 	case 'decisions': return [ids('Callback retry budget', callback)];

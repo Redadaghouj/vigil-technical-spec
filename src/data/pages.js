@@ -65,7 +65,7 @@ export const PAGES =
 	},
 	{
 		name: "Alerts", path: "/alerts",
-		desc: "Implemented shared history with period/service filters, infinite scroll, ownership-aware acknowledge/resolve/reopen and separate personal seen state. Alert and llm socket messages update history; Notification messages update the recipient cache/bell. ?alert=<uuid> deep-links by loading older pages and scrolling to the alert. Rules live on a separate admin /alert-rules route, not a tab. AI drawer asks about a selected alert, but alertAskApi.ts always sends history while AlertAskRequestDto accepts only question and application.properties rejects unknown properties: the checked-in request contract produces 400 rather than a working end-to-end conversation.",
+		desc: "Implemented shared history with period/service filters, infinite scroll, ownership-aware acknowledge/resolve/reopen and separate personal seen state. Alert and llm socket messages update history; Notification messages update the recipient cache/bell. ?alert=<uuid> deep-links by loading older pages and scrolling to the alert. Rules live on a separate admin /alert-rules route, not a tab. The AI drawer asks about a selected alert, sends the question and conversation history, and renders the streamed answer. The API forwards the last two prior turns.",
 		role: "Frontend Lead + Backend Lead", group: "Alerts", endpointIds: [...DASHBOARD, "ep-alerts-list", "ep-alert-history-update"], id: "page-alerts",
 	},
 	{
@@ -75,7 +75,7 @@ export const PAGES =
 	},
 	{
 		name: "AI Insights (planned page)", path: "/ai-insights",
-		desc: "Planned only: no /ai-insights route or full-page general conversation exists in App.tsx. Current AI is an alert-scoped drawer mounted by DashboardLayout, with streaming answers from POST /api/alerts/{id}/ask. Drawer keeps local history and sends it on every ask; the question-only backend DTO plus fail-on-unknown-properties=true rejects that request. Backend SSE support is implemented, but this UI integration is not functional as checked in.",
+		desc: "Planned only: no /ai-insights route or full-page general conversation exists in App.tsx. Current AI is an alert-scoped drawer mounted by DashboardLayout, with streaming answers from POST /api/alerts/{id}/ask. The drawer keeps conversation history locally and sends it with each question. The API forwards the last two prior turns.",
 		role: "Frontend Lead + AI Engineer", group: "AI", endpointIds: ["ep-alert-ask"], id: "page-ai",
 	},
 	{

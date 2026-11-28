@@ -1,11 +1,14 @@
-export const ARCHITECTURE_DELIVERY_DIAGRAM = `flowchart TD
+export const ARCHITECTURE_DELIVERY_DIAGRAM = `flowchart LR
 	subgraph CollectorWork["Collector · write before callback"]
+		direction LR
 		Exporter["Custom Collector exporter<br/>Dedup + notification ID<br/>Insert + visibility SELECT"]
 	end
 	subgraph ApiWork["API · synchronous request"]
+		direction LR
 		Evaluate["SSE attempt, then watchdog<br/>Enabled rules + aggregates<br/>Event-time windows"]
 		Trigger{"Any threshold met with<br/>no open alert for rule?"}
 		subgraph AlertSave["PostgreSQL · one save transaction"]
+			direction LR
 			Commit["Alert history snapshots<br/>+ per-user notifications"]
 		end
 		Dispatch["Best-effort WebSocket<br/>then submit AI job"]
@@ -17,6 +20,7 @@ export const ARCHITECTURE_DELIVERY_DIAGRAM = `flowchart TD
 		Dispatch -->|"Submission only; no AI wait"| Done
 	end
 	subgraph AsyncWork["API · asynchronous executor"]
+		direction LR
 		Job["Submitted AI task"]
 		Analysis["AI analysis<br/>then webhook attempt"]
 	end
@@ -28,15 +32,17 @@ export const ARCHITECTURE_SECTIONS =
 	{
 		id: 'alert-connection',
 		title: 'Live alert connection',
-		summary: 'The sidebar reports the socket state. After a disconnect, Retry opens a fresh connection. Each successful open refreshes alert history and personal notifications.',
-		diagram: `flowchart TD
+		summary: 'When the alert socket disconnects, the dashboard reconnects automatically with backoff. After reconnecting, it refetches saved alert history and personal notifications.',
+		diagram: `flowchart LR
 		subgraph Dashboard["Authenticated dashboard"]
+			direction LR
 			Start["Mount with access token"]
 			Refresh["Invalidate history and<br/>personal notifications"]
 			Update["Handle incoming frame"]
-			Retry["Show disconnected state"]
+			Retry["Show reconnecting state"]
 		end
 		subgraph Socket["Browser WebSocket"]
+			direction LR
 			Connect{"Did /api/alerts/ws open?"}
 			Event{"Next socket event?"}
 		end
@@ -47,19 +53,21 @@ export const ARCHITECTURE_SECTIONS =
 		Event -->|"Close"| Retry
 		Refresh -->|"Listen"| Event
 		Update -->|"Listen"| Event
-		Retry -->|"User selects Retry"| Connect`,
-		items: [{ title: 'Recovering the dashboard', text: 'The dashboard invalidates its history and notification queries on open. Frames received while disconnected are not replayed.' }]
+		Retry -->|"Backoff from 1 s up to 30 s"| Connect`,
+		items: [{ title: 'Recovering the dashboard', text: 'The dashboard invalidates its history and notification queries after reconnecting. This recovers saved state without replaying missed WebSocket frames.' }]
 	},
 	{
 		id: 'offline-navigation',
 		title: 'Offline navigation',
 		summary: 'The service worker tries the network for page navigation. If the request fails, the browser displays the offline page saved during installation.',
-		diagram: `flowchart TD
+		diagram: `flowchart LR
 		subgraph Worker["Installed service worker"]
+			direction LR
 			Visit["Page navigation"]
 			Read{"Did fetch resolve?"}
 		end
 		subgraph Browser["Navigation response"]
+			direction LR
 			Page["Return network response"]
 			Cache[("Precached /offline.html")]
 			Fallback["Display offline page"]
@@ -73,32 +81,35 @@ export const ARCHITECTURE_SECTIONS =
 	{
 		"id": "overview",
 		"title": "System overview",
-		"summary": "Three paths share one Compose host: a producer stores a batch, the dashboard reads alert history, and a queued job asks the local model for analysis.",
-		"diagram": `flowchart TD
+		"summary": "Caddy and the WAF route telemetry to the Collector and dashboard requests to the API. The API evaluates stored telemetry and queues local analysis separately.",
+		"diagram": `flowchart LR
 		subgraph Clients["Outside the host"]
+			direction LR
 			Producer["Instrumented service"]
 			Browser["Dashboard · alert history"]
 		end
-		subgraph Host["Single Compose host · shared bridge"]
-			Ingest["Caddy strips /otlp"]
+		subgraph Host["Single Compose host"]
+			direction LR
+			Caddy["Caddy · public TLS"]
+			WAF{"WAF · API or telemetry?"}
 			Collector["Collector :4318"]
 			CH[("ClickHouse · telemetry")]
 			Confirmed["Exporter confirms visibility"]
 			Callback["API :8081 · evaluate batch"]
-			WAF["Caddy forwards to WAF"]
 			API["API :8080 · history query"]
 			PG[("PostgreSQL · alert history")]
 			Job["API · queued analysis"]
 			LLM["FastAPI :8000"]
 			Ollama["Ollama :11434"]
 		end
-		Producer -->|"HTTPS /otlp/v1/*"| Ingest
-		Ingest -->|"Bearer-authenticated OTLP/HTTP"| Collector
+		Producer -->|"HTTPS /otlp/v1/*"| Caddy
+		Browser -->|"HTTPS /api/alerts"| Caddy
+		Caddy -->|"Forward dynamic requests"| WAF
+		WAF -->|"Strip /otlp · forward OTLP"| Collector
 		Collector -->|"Insert retained rows"| CH
 		CH -->|"Return exact batch count"| Confirmed
 		Confirmed -->|"POST metadata"| Callback
-		Browser -->|"HTTPS /api/alerts"| WAF
-		WAF -->|"Allowed request"| API
+		WAF -->|"Forward /api/*"| API
 		API -->|"Read saved alerts"| PG
 		Job -->|"Internal inference request"| LLM
 		LLM -->|"Stream local chat"| Ollama`,
@@ -113,7 +124,7 @@ export const ARCHITECTURE_SECTIONS =
 			},
 			{
 				"title": "Implemented UI is narrower than backend capability",
-				"text": "services/web/src/App.tsx mounts overview, telemetry, alerts, admin rules/onboarding and nested settings, plus public auth/legal pages. Root redirects to overview; the wildcard 404 is authenticated and uses DashboardLayout. There is no status or AI Insights route, and the existing AlertNotificationsPage file is not mounted. The dashboard supplies a notification bell and alert-scoped AI drawer, not general chat. Metrics charts use /metrics/series; local chart selection does not filter raw-point CSV. Backend endpoints and source page files alone are not evidence of exposed UI. The drawer is mounted, but alertAskApi.ts sends { question, history } while AlertAskRequestDto accepts only question and application.properties rejects unknown fields; the checked-in browser ask request is rejected before SSE. Backend question streaming is implemented, not a working UI integration. See pages.js for route-level behavior."
+				"text": "services/web/src/App.tsx mounts overview, telemetry, alerts, admin rules/onboarding and nested settings, plus public auth/legal pages. Root redirects to overview; the wildcard 404 is authenticated and uses DashboardLayout. There is no status or AI Insights route, and the existing AlertNotificationsPage file is not mounted. The dashboard supplies a notification bell and alert-scoped AI drawer, not general chat. Metrics charts use /metrics/series; local chart selection does not filter raw-point CSV. Backend endpoints and source page files alone are not evidence of exposed UI. The drawer sends the question and recent conversation history to the authenticated per-alert endpoint and displays its SSE response. See pages.js for route-level behavior."
 			},
 			{
 				"title": "Independent commits and volatile coordination",
@@ -124,17 +135,20 @@ export const ARCHITECTURE_SECTIONS =
 	{
 		"id": "telemetry",
 		"title": "Telemetry and time",
-		"diagram": `flowchart TD
+		"diagram": `flowchart LR
 		subgraph Pipeline["Collector · one pipeline per signal"]
+			direction LR
 			Receive["Receive OTLP/HTTP<br/>Validate bearer token"]
 			Batch["Limit memory and batch rows"]
 			Store["Write and confirm visibility"]
 		end
 		subgraph Callback["API · confirmed batch"]
+			direction LR
 			Timer["Advance timer only when<br/>stored_at is newer"]
 			Window["Evaluate enabled rules"]
 		end
 		subgraph Scheduler["Independent scheduled check"]
+			direction LR
 			Deadline["Timer at stored_at + timeout"]
 			Current{"Still the latest stored_at?"}
 			Silent["Create critical service_silent"]
@@ -212,17 +226,20 @@ export const ARCHITECTURE_SECTIONS =
 		"title": "Database storage and retention",
 		"diagram": `flowchart LR
 		subgraph Application["Database clients · distinct operations"]
+			direction LR
 			Exporter["Collector exporter"]
 			Query["API telemetry queries"]
 			Edit["API application writes"]
 			Save["API alert-save transaction"]
 		end
 		subgraph TelemetryStore["ClickHouse · independent commit"]
+			direction LR
 			CH[("Logs / metrics / traces<br/>30-day TTL · merge cleanup")]
 			CHVolume[("clickhouse_data")]
 			Rows["SELECT rows or aggregates"]
 		end
 		subgraph AppStore["PostgreSQL · independent commits"]
+			direction LR
 			State[("Users, sessions, rules, hooks")]
 			Alerts[("Alert history + notifications")]
 			PGVolume[("postgres_data")]
@@ -265,43 +282,47 @@ export const ARCHITECTURE_SECTIONS =
 	{
 		"id": "deployment",
 		"title": "Deployment, proxy and security boundaries",
-		"summary": "Caddy terminates public TLS; only /api/* traverses the WAF. Vault supplies static secrets over per-service volumes, not dynamic database leases or end-to-end TLS.",
-		"diagram": `flowchart TD
+		"summary": "Caddy terminates public TLS. The WAF handles /api/*, /otlp/* and the public CA download. Vault agents render secrets into service-specific volumes.",
+		"diagram": `flowchart LR
 		Public["HTTPS request · :8443 default"]
 		subgraph Proxy["Caddy · ordered request match"]
+			direction LR
 			Route{"First matching path?"}
 			Forbidden["403 Forbidden"]
 			Hidden["404 Not Found"]
 			Static["Serve file or index.html"]
 		end
 		subgraph PrivateHops["Private upstreams"]
-			WAF["WAF :8080"]
+			direction LR
+			WAF{"WAF · which path?"}
 			API["Spring Boot :8080"]
+			CA["Serve public CA certificate"]
 			Collector["Collector :4318<br/>Bearer check"]
 		end
 		Public -->|"Terminate TLS"| Route
 		Route -->|"Sensitive path"| Forbidden
 		Route -->|"/internal or /internal/*"| Hidden
-		Route -->|"/api/*"| WAF
-		Route -->|"/otlp/* · strip prefix"| Collector
+		Route -->|"API, OTLP or CA download"| WAF
 		Route -->|"Otherwise"| Static
-		WAF -->|"Allowed request"| API`,
+		WAF -->|"/api/*"| API
+		WAF -->|"/otlp/* · strip prefix"| Collector
+		WAF -->|"/config/tls/ca"| CA`,
 		"items": [
 			{
 				"title": "Proxy routing",
-				"text": "services/reverse-proxy/Caddyfile blocks sensitive file paths and /internal routes, proxies /api/* to waf:8080, strips /otlp from /otlp/* before forwarding to telemetry-collector:4318, and serves the bundled SPA for other paths. The WAF proxies API requests to api:8080 with response buffering disabled and WebSocket upgrade headers. OTLP ingestion bypasses the WAF; it relies on the Collector bearer check and its resource limits. Root /v1/* paths are not Collector ingress in this configuration. Caddy replaces client-supplied X-Forwarded-For and removes Forwarded for the API hop; Tomcat uses native forwarded-header handling."
+				"text": "Caddy rejects sensitive paths and public /internal routes, forwards /api/*, /otlp/* and /config/tls/ca to the WAF, and serves the bundled SPA. The WAF routes API requests to api:8080 with WebSocket upgrade support and response buffering disabled. It strips /otlp before forwarding to the Collector, which validates the ingestion bearer token. Sources: services/reverse-proxy/Caddyfile and security/waf/nginx/default.conf.template."
 			},
 			{
 				"title": "Onboarding OTLP address",
-				"text": "Use https://<reachable-host>:<published-port>/otlp as the OTLP/HTTP base, so SDK exports reach /otlp/v1/traces, /otlp/v1/logs and /otlp/v1/metrics. Caddy removes only /otlp and preserves Authorization: Bearer ingestion_key for bearertokenauth. These are ingestion routes, not authenticated API telemetry reads. Local TLS requires trusting the installation's exported public CA certificate; never distribute its private key or send ingestion keys to an unrelated deployment. Verify an actual instrumented export, not an SPA fallback or reachability-only response. The optional mock-telemetry-sender profile is not a ready-to-run acceptance check: Compose supplies a placeholder ingestion key and a portless https://localhost/otlp endpoint despite the default host port 8443. Operators must supply matching credentials and reachable endpoint/trust settings."
+				"text": "Use the service onboarding wizard to configure an OpenTelemetry SDK with the installation’s HTTPS /otlp endpoint. The SDK sends logs, metrics and traces to their /otlp/v1/* routes. Trust the installation’s exported public CA in the sender. Demonstrate a real export and confirm that the resulting telemetry is visible in the dashboard."
 			},
 			{
 				"title": "TLS ownership and control",
-				"text": "Caddy starts with localhost/tls internal. Its entrypoint reconstructs persisted configuration, starts a Go TLS-control helper on /run/vigil-tls/control.sock, then starts Caddy. The API reaches this socket through a read-only shared volume, not Caddy's loopback admin API. The helper persists hosts.json and generated Caddyfile under /config/vigil-tls, reloads Caddy and probes certificates on 127.0.0.1:443 with the requested server name. Only root.crt is copied into the API's read-only public-CA volume; Caddy's private CA remains in caddy_data. Socket/UID permissions are part of this same-host trust boundary."
+				"text": "Caddy issues certificates for localhost, vigil.localhost and host.docker.internal from its local CA. The entrypoint copies only the public CA certificate into the shared volume. The WAF serves that certificate at /config/tls/ca."
 			},
 			{
-				"title": "Port and certificate reachability hazard",
-				"text": "Compose defaults public HTTPS to 8443, while frontend-base URL defaults and the optional host-network mock sender use https://localhost without that port. The TLS helper preserves an explicitly supplied nondefault origin port, but renders Caddy listeners and probes certificates on internal port 443; that probe does not verify external host-port routing. Align HTTPS_PORT, externally reachable routing and advertised URLs; merely obtaining a verified certificate does not fix mismatched URL defaults. Only TCP 443 is mapped internally; public ACME challenge reachability is deployment-dependent and not demonstrated by the Compose file."
+				"title": "Published URL and WebSocket origin",
+				"text": "Compose publishes Caddy on HTTPS_PORT (8443 by default). Match VIGIL_FRONTEND_BASE_URL to the browser origin, including the port. Trust the local CA before testing browser or SDK connections."
 			},
 			{
 				"title": "Internal trust is not isolation from peer containers",
@@ -317,17 +338,20 @@ export const ARCHITECTURE_SECTIONS =
 		"id": "vault",
 		"title": "Vault secret lifecycle",
 		"summary": "A single file-backed Vault bootstraps static KV-v2 values and four AppRoles; agents render per-consumer files. This is a same-host demonstration boundary, not managed secret rotation.",
-		"diagram": `flowchart TD
+		"diagram": `flowchart LR
 		subgraph Bootstrap["Bootstrap · Vault init"]
+			direction LR
 			Vault["Seed role-specific KV v2 docs<br/>from selected deployment values"]
 			Roles["Provision policies and AppRoles"]
 		end
 		subgraph Agent["Each of four agents · its configured role"]
+			direction LR
 			Login["Log in with role credentials"]
 			Read["Read role-scoped KV"]
 			Render["Render templates to volume"]
 		end
 		subgraph Consumer["API · PostgreSQL · ClickHouse · Collector"]
+			direction LR
 			Mount["Read own mounted files"]
 		end
 		Vault -->|"Then configure auth"| Roles
@@ -354,8 +378,9 @@ export const ARCHITECTURE_SECTIONS =
 		"id": "ai",
 		"title": "AI analysis and webhook flow",
 		"summary": "The API gathers ClickHouse context and consumes FastAPI SSE from a local Ollama model. Only automatic analysis is saved; chat and work queues are ephemeral.",
-		"diagram": `flowchart TD
+		"diagram": `flowchart LR
 		subgraph Automatic["Committed alert · automatic job"]
+			direction LR
 			Saved["Queue analysis"]
 			Forward["Read context · call /forward"]
 			Result{"Analysis available?"}
@@ -364,6 +389,7 @@ export const ARCHITECTURE_SECTIONS =
 			Hooks["Broadcast llm frame<br/>then submit webhooks"]
 		end
 		subgraph Question["Authenticated question · same API executor"]
+			direction LR
 			Ask["Queue question for alert"]
 			Prompt["Read context · call /ask"]
 			Relay["Relay SSE to caller"]
@@ -383,7 +409,7 @@ export const ARCHITECTURE_SECTIONS =
 			},
 			{
 				"title": "Question flow and persistence",
-				"text": "The authenticated alert ask endpoint uses the same executor, fetches fresh service/window context and includes the existing analysis truncated to 5,000 characters. The API supplies X-Vigil-User-Id to /internal/llm/ask, forwarding token, done or error SSE to the browser. Questions and answers are not stored as chat history and do not replace the saved automatic analysis. Client completion/error cancels its FutureTask. This describes backend capability: services/web/src/api/alertAskApi.ts always adds history, which AlertAskRequestDto does not accept under fail-on-unknown-properties=true. The current drawer therefore fails request deserialization rather than reaching this stream. Fixing the contract is required before claiming working interactive UI. Source: LlmService.java, LlmClient.java, AlertAskRequestDto.java and application.properties."
+				"text": "The alert-scoped endpoint accepts a question and client-supplied history and forwards the last two turns to FastAPI. The API adds fresh telemetry and up to 5,000 characters of the saved analysis, then relays token, done and error SSE. Follow-up answers are transient; automatic analysis is saved on the alert. Sources: alertAskApi.ts, AlertAskRequestDto.java and LlmService.java."
 			},
 			{
 				"title": "FastAPI and Ollama",
@@ -401,11 +427,13 @@ export const ARCHITECTURE_SECTIONS =
 		"summary": "Read each lane as a Compose start condition. The API requires both databases and completed ClickHouse initialization. The Collector can start before the API, and inference starts independently.",
 		"diagram": `flowchart LR
 		subgraph Secrets["Secret bootstrap"]
+			direction LR
 			Bootstrap["Vault starts · run vault-init"]
 			Agents["Four role agents start"]
 			Bootstrap -->|"Init healthy"| Agents
 		end
 		subgraph Storage["Database startup"]
+			direction LR
 			PgGate["Postgres agent healthy"]
 			PG["Start PostgreSQL"]
 			ChGate["ClickHouse agent healthy"]
@@ -416,6 +444,7 @@ export const ARCHITECTURE_SECTIONS =
 			CH -->|"Healthy"| Init
 		end
 		subgraph Ingress["Application startup · all listed gates required"]
+			direction LR
 			ApiGate["API agent and both DBs healthy<br/>ClickHouse init completed"]
 			API["Start API"]
 			WAF["Start WAF"]
@@ -428,6 +457,7 @@ export const ARCHITECTURE_SECTIONS =
 			WAF -->|"WAF healthy"| Proxy
 		end
 		subgraph AiStartup["Independent inference startup"]
+			direction LR
 			Ollama["Ollama healthy"]
 			Pull["Pull configured model"]
 			LLM["Start FastAPI"]
@@ -445,15 +475,16 @@ export const ARCHITECTURE_SECTIONS =
 			},
 			{
 				"title": "Restart and recovery limits",
-				"text": "Compose startup conditions are not continuous dependency supervision. Several services use unless-stopped, but API, PostgreSQL, ClickHouse and the one-shot ClickHouse initializer do not declare that restart policy. No failover or HA database/Vault topology is present. Recovery must account for database volumes, Vault data plus matching bootstrap/AppRole volumes, rendered credentials, API admin credentials, Caddy CA/config/TLS state and Ollama models; preserving just telemetry and relational volumes is not a complete installation restore."
+				"text": "Compose startup conditions gate initial startup; API, PostgreSQL and ClickHouse use unless-stopped and ClickHouse initialization is a one-shot job. Recovery must account for database volumes, Vault data and matching bootstrap/AppRole volumes, rendered credentials, API credentials, Caddy CA state and Ollama models. A backup and restore procedure requires separate verification."
 			}
 		]
 	},
 	{
 		"id": "decisions",
 		"title": "Operations and verification limits",
-		"diagram": `flowchart TD
+		"diagram": `flowchart LR
 		subgraph Runtime["Collector · rows already confirmed"]
+			direction LR
 			Attempt["POST metadata · 10s timeout"]
 			Result{"Callback outcome?"}
 			Retry{"Attempts left and<br/>caller still active?"}
@@ -472,6 +503,7 @@ export const ARCHITECTURE_SECTIONS =
 			Failure -->|"Keep stored rows"| Discard
 		end
 		subgraph Proposed["Proposed · recovery verification"]
+			direction LR
 			Backup["Off-host backup"]
 			Restore["Isolated restore drill"]
 			Backup -.->|"Verify recoverability"| Restore
@@ -483,8 +515,8 @@ export const ARCHITECTURE_SECTIONS =
 				"text": "The exporter emits an error and vigil.exporter.callback.failures after callback failure; API and AI paths log failures. Compose supplies service healthchecks but no monitoring scraper, dashboard stack, external alert routing or backup-age monitor. No enforced Collector queue/disk thresholds or measured p95 callback latency target is established by the audited configuration. A failure counter existing in code does not prove that it is scraped or alerted on independently of VIGIL."
 			},
 			{
-				"title": "Source tests are not deployment verification",
-				"text": "The repository contains exporter unit tests, a Collector integration harness, API tests and security/proxy tests. Their presence is not evidence that they passed on this host or that backup restoration, real SDK exports, TLS public reachability or representative-load performance has been verified. This audit did not start the runtime, inspect secrets or query deployed databases. Validate callback loss/retry, insert ambiguity, schema upgrades, startup races, secret rotation and complete restore procedures in an isolated environment before relying on stronger guarantees."
+				"title": "Deployment verification",
+				"text": "Use a real SDK export and observed dashboard results to show ingress, storage and alert delivery for the evaluation. Callback failure recovery, secret rotation and backup restoration require their own checks. The atlas describes the source; operational guarantees require measurements and recovery drills."
 			}
 		]
 	}

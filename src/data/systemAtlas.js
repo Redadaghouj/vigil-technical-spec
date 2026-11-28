@@ -141,7 +141,7 @@ export const SYSTEM_ATLAS = {
 				{
 					id: "analysis-questions",
 					title: "Ephemeral questions",
-					description: "Implemented: alert questions fetch fresh context and include up to 5000 characters of prior analysis. Backend token/done/error SSE can be relayed to the browser; questions and answers are not saved as chat history or substituted for automatic analysis. Integration gap: the mounted drawer always sends history alongside question, but AlertAskRequestDto is question-only and Jackson rejects unknown fields, so the checked-in UI request is rejected before streaming.",
+					description: "Implemented: the authenticated endpoint accepts a question and client history. The API sends the last two turns, fresh telemetry and up to 5,000 characters of prior analysis. The drawer receives token/done/error SSE. Follow-up answers are transient; automatic analysis is saved on the alert.",
 					source: `${API}/services/LlmService.java`,
 					children: []
 				},
@@ -177,7 +177,7 @@ export const SYSTEM_ATLAS = {
 				{
 					id: "operations-monitoring-planned",
 					title: "Planned: independent failure monitoring",
-					description: "Proposed, not deployed: scrape and alert independently on callback failures. The exporter already logs and increments vigil.exporter.callback.failures, but Compose supplies no independent monitoring stack or routing guarantee. The optional mock sender uses a placeholder bearer key and a portless localhost endpoint; it must be configured for the actual ingress before it can verify an installation.",
+					description: "Proposed, not deployed: scrape and alert independently on callback failures. The exporter already logs and increments vigil.exporter.callback.failures, but Compose supplies no independent monitoring stack or routing guarantee.",
 					source: `${EXPORTER}/callback.go; docker-compose.yml`,
 					children: []
 				},
