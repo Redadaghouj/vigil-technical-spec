@@ -5,9 +5,37 @@
 		<link rel="icon" type="image/svg+xml" href="/favicon.svg" />
 		<meta name="viewport" content="width=device-width, initial-scale=1.0" />
 		<title>Vigil Technical Spec</title>
+		<style>
+			.spec-splash {
+				position: fixed;
+				inset: 0;
+				z-index: 200;
+				display: grid;
+				place-items: center;
+				background: #000;
+				pointer-events: none;
+			}
+			.spec-splash img {
+				display: block;
+				width: min(78vw, 480px);
+				height: auto;
+			}
+			#root:not(:empty) + .spec-splash {
+				animation: spec-splash-out 250ms ease-out 850ms forwards;
+			}
+			@keyframes spec-splash-out {
+				to { opacity: 0; visibility: hidden; }
+			}
+			@media (prefers-reduced-motion: reduce) {
+				#root:not(:empty) + .spec-splash { animation: none; visibility: hidden; }
+			}
+		</style>
 	</head>
 	<body>
 		<div id="root"></div>
+		<div class="spec-splash" aria-hidden="true">
+			<img src="/src/assets/vigil-technical-spec.png" alt="" width="480" height="160" />
+		</div>
 		<script type="module" src="/src/main.jsx"></script>
 	</body>
 </html>

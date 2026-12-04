@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef, useLayoutEffect } from "react";
 import "./App.css";
+import vigilLogo from "./assets/vigil-logo-report.png";
 import { ENDPOINTS, PAGES } from "./data";
 import { isPhone } from "./utils/device.js";
 import EndpointsView from "./views/EndpointsView.jsx";
@@ -330,13 +331,8 @@ export default function App({ initialTab = "endpoints" } = {})
 				onBlur={() => scheduleHideRef.current()}
 			>
 				<div className="topbar-brand">
-					<span className="wordmark">
-						Vigil
-						<span className="wordmark-sparkle wordmark-sparkle--1" aria-hidden="true" />
-						<span className="wordmark-sparkle wordmark-sparkle--2" aria-hidden="true" />
-						<span className="wordmark-sparkle wordmark-sparkle--3" aria-hidden="true" />
-					</span>
-					<span className="tagline">Technical Spec</span>
+					<img src={vigilLogo} alt="Vigil" />
+					<span>Technical Spec</span>
 				</div>
 
 				<nav className="topbar-tabs" aria-label="Spec sections">
